@@ -1,0 +1,390 @@
+
+import { useState, useRef } from "react";
+
+export function VoiceInput() {
+
+  // ==================================================
+  // 1. COMPONENT STATE
+  // ==================================================
+
+  // Stores whether the microphone recording is active.
+  // true  = Recording is in progress.
+  // false = Recording is stopped.
+  const [isListening, setIsListening] = useState<boolean>(false);
+
+  // Stores the URL of the recorded audio.
+  // We use this URL in the HTML audio element to play the recording.
+  // Initially null because no recording is available.
+  const [audioUrlLink, setAudioUrlLink] = useState<string | null>(null);
+
+
+  // ==================================================
+  // 2. REFS
+  // ==================================================
+
+  // Stores the microphone MediaStream.
+  // This gives us access to the microphone tracks.
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // Stores the MediaRecorder object.
+  // We need this reference to start and stop recording.
+  const recorderRef = useRef<MediaRecorder | null>(null);
+
+  // Stores the audio data chunks collected during recording.
+  // MediaRecorder provides audio data in chunks.
+  // We combine these chunks into one Blob after recording stops.
+  const audioChunksRef = useRef<Blob[]>([]);
+
+
+  // ==================================================
+  // 3. START RECORDING
+  // ==================================================
+
+  async function startRecording(): Promise<void> {
+
+    try {
+
+      // Step 1: Request permission to access the microphone.
+      // The browser asks the user for microphone permission if needed.
+      const stream: MediaStream =
+        await navigator.mediaDevices.getUserMedia({
+          audio: true
+        });
+
+      // Step 2: Store the microphone stream.
+      // We need this later to stop the microphone tracks.
+      streamRef.current = stream;
+
+
+      // Step 3: Create a MediaRecorder object.
+      // MediaRecorder is responsible for recording audio from the stream.
+      const mediaRecorder: MediaRecorder = new MediaRecorder(stream);
+
+      // Store the recorder so other methods can access it.
+      recorderRef.current = mediaRecorder;
+
+
+      // Step 4: Clear previous audio chunks.
+      // This ensures that the new recording does not contain old audio data.
+      audioChunksRef.current = [];
+
+
+      // Step 5: Listen for audio data from MediaRecorder.
+      // Whenever recorded audio data becomes available,
+      // the browser sends it through this event.
+      mediaRecorder.ondataavailable = function (event: BlobEvent) {
+
+        // Check whether the received audio chunk contains actual data.
+        if (event.data.size > 0) {
+
+          // Add the received audio chunk to our array.
+          audioChunksRef.current.push(event.data);
+
+        }
+
+      };
+
+
+      // Step 6: Register the event that executes when recording stops.
+      // This method will combine the collected chunks into one audio Blob.
+      mediaRecorder.onstop = handleRecordingComplete;
+
+
+      // Step 7: Start recording.
+      // The microphone audio will now be captured by MediaRecorder.
+      mediaRecorder.start();
+
+
+      // Update the UI to show that recording has started.
+      setIsListening(true);
+
+      console.log("Recording started");
+
+
+    } catch (error: unknown) {
+
+      // This block executes if microphone permission is denied
+      // or the browser encounters an error while starting recording.
+      console.error("Unable to start recording:", error);
+
+      // Release the microphone if it was already acquired.
+      stopMicrophone();
+
+    }
+
+  }
+
+
+  // ==================================================
+  // 4. STOP RECORDING
+  // ==================================================
+
+  function stopRecording(): void {
+
+    // Get the MediaRecorder object from the reference.
+    const mediaRecorder: MediaRecorder | null = recorderRef.current;
+
+
+    // Check whether a recorder exists and is currently recording.
+    if (
+      mediaRecorder !== null &&
+      mediaRecorder.state === "recording"
+    ) {
+
+      // Stop recording.
+      //
+      // IMPORTANT:
+      // Calling stop() triggers the MediaRecorder events.
+      // First, the final audio data becomes available through
+      // ondataavailable.
+      //
+      // After that, the onstop event executes.
+      // Our handleRecordingComplete() method is registered there.
+      mediaRecorder.stop();
+
+      console.log("Recording stop requested");
+
+    }
+
+  }
+
+
+  // ==================================================
+  // 5. HANDLE RECORDING COMPLETION
+  // ==================================================
+
+  async function handleRecordingComplete(): Promise<void> {
+
+    // Get the recorder object.
+    const mediaRecorder: MediaRecorder | null = recorderRef.current;
+
+    // If recorder does not exist, there is nothing to process.
+    if (mediaRecorder === null) {
+      return;
+    }
+
+
+    // Step 1: Combine all collected audio chunks into one Blob.
+    //
+    // Blob represents binary data.
+    // Here it represents our complete recorded audio.
+    //
+    // mediaRecorder.mimeType tells us the actual recording format.
+    const audioBlob: Blob = new Blob(
+      audioChunksRef.current,
+      {
+        type: mediaRecorder.mimeType
+      }
+    );
+
+
+    console.log("Audio Blob:", audioBlob);
+    console.log("Audio size:", audioBlob.size);
+
+
+    // Step 2: Check whether audio was actually recorded.
+    if (audioBlob.size === 0) {
+
+      console.error("Recording is empty");
+
+      stopMicrophone();
+
+      return;
+    }
+
+
+    // Step 3: Create a temporary browser URL for the audio Blob.
+    //
+    // URL.createObjectURL() creates a URL that points to the Blob.
+    // This URL can be used by an HTML audio element for playback.
+    const audioUrl: string = URL.createObjectURL(audioBlob);
+
+
+    // Step 4: Store the generated URL in React state.
+    //
+    // Updating state causes React to render the component again.
+    // The audio element will now receive the new URL.
+    setAudioUrlLink(audioUrl);
+
+
+    // Step 5: Upload the recorded audio to Spring Boot.
+    await uploadAudio(audioBlob);
+
+
+    // Step 6: Stop the microphone and release its resources.
+    stopMicrophone();
+
+  }
+
+
+  // ==================================================
+  // 6. STOP MICROPHONE
+  // ==================================================
+
+  function stopMicrophone(): void {
+
+    // Get the microphone stream.
+    const stream: MediaStream | null = streamRef.current;
+
+
+    // Check whether a microphone stream exists.
+    if (stream !== null) {
+
+      // A MediaStream can contain multiple tracks.
+      // For example, audio and video tracks.
+      //
+      // getTracks() returns all tracks in the stream.
+      // We stop every track to release microphone access.
+      stream.getTracks().forEach(function (track: MediaStreamTrack) {
+
+        track.stop();
+
+      });
+
+
+      // Remove the stored stream reference.
+      streamRef.current = null;
+
+    }
+
+
+    // Remove the stored recorder reference.
+    recorderRef.current = null;
+
+
+    // Update UI because recording is no longer active.
+    setIsListening(false);
+
+
+    console.log("Microphone released");
+
+  }
+
+
+  // ==================================================
+  // 7. UPLOAD AUDIO TO SPRING BOOT
+  // ==================================================
+
+  async function uploadAudio(audioBlob: Blob): Promise<void> {
+
+    // Create FormData to send binary audio data to the backend.
+    // FormData uses multipart/form-data when sent through fetch.
+    const formData: FormData = new FormData();
+
+
+    // Add the recorded audio Blob to FormData.
+    //
+    // "file" must match the Spring Boot parameter name:
+    // @RequestParam("file")
+    //
+    // "recording.webm" is the filename sent to the backend.
+    formData.append("file", audioBlob, "recording.webm");
+
+
+    try {
+
+      // Send an HTTP POST request to the Spring Boot API.
+      const response: Response = await fetch(
+        "http://localhost:8080/api/audio/upload",
+        {
+          method: "POST",
+          body: formData
+        }
+      );
+
+
+      // Check whether the backend returned a successful HTTP status.
+      if (!response.ok) {
+
+        throw new Error("Upload failed: " + response.status);
+
+      }
+
+
+      // Read the response returned by Spring Boot as plain text.
+      const result: string = await response.text();
+
+      console.log("Backend response:", result);
+
+
+    } catch (error: unknown) {
+
+      // Handle network errors and backend errors.
+      console.error("Audio upload error:", error);
+
+    }
+
+  }
+
+
+  // ==================================================
+  // 8. TOGGLE RECORDING
+  // ==================================================
+
+  function toggleRecording(): void {
+
+    // If recording is already active, stop it.
+    if (isListening) {
+
+      stopRecording();
+
+    }
+
+    // Otherwise, start a new recording.
+    else {
+
+      startRecording();
+
+    }
+
+  }
+
+
+  // ==================================================
+  // 9. COMPONENT UI
+  // ==================================================
+
+  return (
+
+    <>
+
+      <div>
+
+        {/* Button changes its text depending on recording state. */}
+        <button
+          type="button"
+          onClick={toggleRecording}
+        >
+
+          {isListening
+            ? "🛑 Stop Recording"
+            : "🎤 Start Recording"
+          }
+
+        </button>
+
+      </div>
+
+
+      {/* 
+        Display the audio player only when an audio URL exists.
+
+        Initially audioUrlLink is null, so the audio player is hidden.
+
+        After recording completes, setAudioUrlLink() updates the state.
+        React renders this audio player with the generated Blob URL.
+      */}
+      {audioUrlLink !== null && (
+
+        <audio
+          controls
+          src={audioUrlLink}
+        />
+
+      )}
+
+    </>
+
+  );
+
+}
