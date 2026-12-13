@@ -7,9 +7,23 @@ import {
   type SpeechRecognitionErrorEventLike,
   type SpeechRecognitionConstructor,
   type SpeechRecognitionLike
-} from "../types/voice.ts";
-const VITE_API_BASE_URL = `${import.meta.env.VITE_API_BASE_URL}`;
 
+} from "../types/voice.ts";
+
+
+const VITE_API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+
+
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const RECORD_AUDIO_ALONGSIDE_RECOGNITION = !IS_ANDROID || import.meta.env.VITE_FORCE_RECORDED === "true";
+
+
+const FATAL_RECOGNITION_ERROR = [
+  "not-allowed",
+  "service-not-allowed",
+  "audio-capture",
+  "language-not-supported",
+]
 declare global {
   interface Window {
     SpeechRecognition?: SpeechRecognitionConstructor;
@@ -42,6 +56,9 @@ export function VoiceInput() {
   const [recognitionSupported, setRecognitionSupported] =
     useState(true);
 
+  const [recognitionError, setRecognitionError] =
+    useState<string | null>(null);
+
   // ==================================================
   // 4. REFS
   // ==================================================
@@ -53,6 +70,8 @@ export function VoiceInput() {
   const audioChunksRef = useRef<Blob[]>([]);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const wantListeningRef = useRef(false);
 
   // ==================================================
   // 5. INITIALIZE SPEECH RECOGNITION
@@ -91,7 +110,6 @@ export function VoiceInput() {
 
       setRecognitionSupported(false);
 
-      prompt("Speech recognition is not supported.");
       console.warn("Speech recognition is not supported.");
 
       return;
@@ -169,10 +187,34 @@ export function VoiceInput() {
     recognition.onerror = (event: any) => {
       console.error("❌ Recognition error:", event.error);
       console.error("Error message:", event.message);
+
+      if (event.error !== "no-speech" && event.error !== "aborted") {
+
+        setRecognitionError(`${event.error}${event.message ? ": " + event.message : ""}`
+        );
+      }
+
+      if (FATAL_RECOGNITION_ERROR.includes(event.error)) {
+        wantListeningRef.current = false;
+      }
     };
 
     recognition.onend = () => {
       console.log("⚠️ Recognition ONEND");
+
+
+      if (wantListeningRef.current && recognitionRef.current === recognition) {
+        setTimeout(() => {
+          if (!wantListeningRef.current) return;
+          try {
+            recognition.start();
+            console.log("Recognition restarted");
+          }
+          catch (error) {
+            console.error("Unable to restart recognition:", error);
+          }
+        }, 300);
+      }
     };
     // recognition.onresult = function (
     //   event: SpeechRecognitionEventLike
@@ -247,6 +289,7 @@ export function VoiceInput() {
     // Start recognition.
     try {
 
+      wantListeningRef.current = true;
       recognition.start();
 
       console.log("Speech recognition started.");
@@ -268,6 +311,8 @@ export function VoiceInput() {
 
   function stopSpeechRecognition(): void {
     console.log(`in stopSpeechRecognition() method 04`);
+
+    wantListeningRef.current = false;
 
     const recognition = recognitionRef.current;
 
@@ -302,6 +347,18 @@ export function VoiceInput() {
 
   async function startRecording(): Promise<void> {
     console.log("inside startRecording() .....01");
+
+    setRecognitionError(null);
+
+    if (!RECORD_AUDIO_ALONGSIDE_RECOGNITION) {
+      console.log("Android detected: speech recognition only (no MediaRecorder).");
+      setTranscript("");
+      setInterimTranscript("");
+      setIsListening(true);
+      startSpeechRecognition();
+      return;
+    }
+
     try {
 
       // Request microphone permission.
@@ -357,6 +414,10 @@ export function VoiceInput() {
         error
       );
 
+      setRecognitionError(
+        `Unable to start recording: ${error instanceof Error ? error.message : String(error)}`
+      );
+
       stopMicrophone();
 
     }
@@ -384,6 +445,9 @@ export function VoiceInput() {
 
       console.log("Recording stop requested.");
 
+    }
+    else {
+      setIsListening(false);
     }
 
 
@@ -537,6 +601,7 @@ export function VoiceInput() {
     return () => {
 
       // Stop recognition if component unmounts.
+      wantListeningRef.current = false;
       recognitionRef.current?.abort();
 
       // Stop microphone tracks.
@@ -599,6 +664,17 @@ export function VoiceInput() {
         </p>
 
       )}
+
+
+
+      {/* visible error */}
+
+      {recognitionError !== null && (
+        <p style={{ color: "crimson" }} >
+          Voice Error : {recognitionError}
+        </p>
+      )}
+
 
       {/* LIVE TRANSCRIPTION */}
 
