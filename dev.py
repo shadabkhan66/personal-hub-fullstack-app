@@ -2,17 +2,14 @@ import socket
 import subprocess
 import sys
 import time
+
 # hi
 # ================= CONFIGURATION =================
 CONTAINER_NAME = "exp_track-db-1"
 DB_PORT = 5432
 
-BACKEND_PATH = (
-    "/home/shadab_unix/document/project/java_spring/finance_tracker/personal-hub"
-)
-FRONTEND_PATH = (
-    "/home/shadab_unix/document/project/java_spring/finance_tracker/finance-tracker-ui"
-)
+BACKEND_PATH = "/home/shadab_unix/document/project/java_spring/finance_tracker/personal-hub-fullstack-app/backend"
+FRONTEND_PATH = "/home/shadab_unix/document/project/java_spring/finance_tracker/personal-hub-fullstack-app/frontend"
 # =================================================
 
 

@@ -3,49 +3,23 @@
 // 1. SPEECH RECOGNITION TYPES
 // ==================================================
 
+// Extend the browser Window type.
+declare global {
+  interface Window {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  }
+}
+
 export interface SpeechRecognitionAlternativeLike {
-  transcript: string;
+  readonly transcript: string;
+  readonly confidence: number;
 }
-
-// export interface SpeechRecognitionResultLike {
-//   isFinal: boolean;
-//   length: number;
-//   [index: number]: SpeechRecognitionAlternativeLike;
-// }
-
-// export interface SpeechRecognitionEventLike extends Event {
-//   resultIndex: number;
-//   results: {
-//     length: number;
-//     [index: number]: SpeechRecognitionResultLike;
-//   };
-// }
-
-// export interface SpeechRecognitionLike {
-//   lang: string;
-//   continuous: boolean;
-//   interimResults: boolean;
-//
-//   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-//   onerror: ((event: Event) => void) | null;
-//   onend: (() => void) | null;
-//
-//   start(): void;
-//   stop(): void;
-//   abort(): void;
-// }
-
-export interface SpeechRecognitionConstructor {
-  new(): SpeechRecognitionLike;
-}
-
 
 export interface SpeechRecognitionResultLike {
   readonly isFinal: boolean;
-  readonly [index: number]: {
-    readonly transcript: string;
-    readonly confidence?: number;
-  };
+  readonly length: number;
+  readonly [index: number]: SpeechRecognitionAlternativeLike;
 }
 
 export interface SpeechRecognitionEventLike extends Event {
@@ -68,16 +42,9 @@ export interface SpeechRecognitionLike {
   onsoundstart: ((event: Event) => void) | null;
   onspeechstart: ((event: Event) => void) | null;
 
-  onresult:
-  | ((event: SpeechRecognitionEventLike) => void)
-  | null;
-
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onnomatch: ((event: SpeechRecognitionEventLike) => void) | null;
-
-  onerror:
-  | ((event: SpeechRecognitionErrorEventLike) => void)
-  | null;
-
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: ((event: Event) => void) | null;
 
   start(): void;

@@ -1,6 +1,9 @@
 package com.desideveloper.controller;
 
 import lombok.extern.slf4j.Slf4j;
+
+import java.io.IOException;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -18,6 +21,7 @@ public class FileUploadController {
     }
 
     String fileName = file.getOriginalFilename();
+
     log.info("Successfully received file: {} ({} bytes)", fileName, file.getSize());
 
     // Return just the filename (or your message) as a String
